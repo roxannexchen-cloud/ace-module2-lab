@@ -21,6 +21,50 @@ function favicon () {
   return utils.extractFilename(config.get('application.favicon'))
 }
 
+function safeEval (code: string): string {
+  code = code.trim()
+
+  // 1. Simple arithmetic expressions: only digits, basic math operators, and whitespace
+  if (/^[0-9+\-*/%() \t]+$/.test(code)) {
+    return String(eval(code)) // eslint-disable-line no-eval
+  }
+
+  const escapeMap: Record<string, string> = {
+    n: '\n',
+    r: '\r',
+    t: '\t',
+    b: '\b',
+    f: '\f',
+    v: '\v',
+    '\'': '\'',
+    '"': '"',
+    '\\': '\\',
+    '`': '`'
+  }
+
+  const unescape = (content: string) => content.replace(/\\(.)/g, (match, char) => escapeMap[char] || char)
+
+  // 2. Single-quoted string literal
+  if (/^'[^'\\]*(?:\\.[^'\\]*)*'$/.test(code)) {
+    return unescape(code.slice(1, -1))
+  }
+
+  // 3. Double-quoted string literal
+  if (/^"[^"\\]*(?:\\.[^"\\]*)*"$/.test(code)) {
+    return unescape(code.slice(1, -1))
+  }
+
+  // 4. Backtick-quoted string literal (without template interpolation)
+  if (/^`[^`\\]*(?:\\.[^`\\]*)*`$/.test(code)) {
+    if (code.includes('${')) {
+      throw new Error('Template interpolation is not allowed')
+    }
+    return unescape(code.slice(1, -1))
+  }
+
+  throw new Error('Expression not allowed')
+}
+
 export function getUserProfile () {
   return async (req: Request, res: Response, next: NextFunction) => {
     let template: string
@@ -58,7 +102,7 @@ export function getUserProfile () {
         if (!code) {
           throw new Error('Username is null')
         }
-        username = eval(code) // eslint-disable-line no-eval
+        username = safeEval(code)
       } catch (err) {
         username = '\\' + username
       }
